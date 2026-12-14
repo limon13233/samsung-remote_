@@ -163,5 +163,181 @@ function send(key) {
   }));
 }
 </script>
+  
+<hr>
+<h2>Управление приложениями</h2>
+
+<button onclick="getApps()">
+  Список приложений
+</button>
+
+<select id="appList">
+  <option value="">Выбери приложение</option>
+</select>
+
+<button onclick="launchSelected()">
+  Запустить приложение
+</button>
+
+<button onclick="launchVK()">
+  Открыть ВК Видео
+</button>
+
+<hr>
+
+<input id="searchText" placeholder="Поисковый запрос">
+
+<button onclick="sendText()">
+  Ввести текст
+</button>
+
+<button onclick="send('KEY_ENTER')">
+  Подтвердить
+</button>
+
+<p id="appStatus">Ожидание команды</p>
+
+<pre id="debugLog" style="
+  text-align:left;
+  white-space:pre-wrap;
+  overflow-wrap:anywhere;
+  background:#222;
+  padding:12px;
+"></pre>
+
+<script>
+let installedApps = [];
+
+function logApp(message) {
+  document.getElementById('appStatus')
+    .textContent = message;
+}
+
+function transmit(data) {
+  if (!ready || !socket ||
+      socket.readyState !== WebSocket.OPEN) {
+    logApp('Сначала подключись к телевизору');
+    return false;
+  }
+
+  socket.send(JSON.stringify(data));
+  return true;
+}
+
+function getApps() {
+  if (!socket || !ready) {
+    logApp('Нет подключения');
+    return;
+  }
+
+  socket.removeEventListener('message', readApps);
+  socket.addEventListener('message', readApps);
+
+  transmit({
+    method: 'ms.channel.emit',
+    params: {
+      event: 'ed.installedApp.get',
+      to: 'host'
+    }
+  });
+
+  logApp('Запрашиваем список приложений...');
+}
+
+function readApps(event) {
+  document.getElementById('debugLog')
+    .textContent = event.data;
+
+  try {
+    const msg = JSON.parse(event.data);
+
+    if (msg.event !== 'ed.installedApp.get') return;
+
+    const payload = typeof msg.data === 'string'
+      ? JSON.parse(msg.data)
+      : msg.data;
+
+    installedApps = Array.isArray(payload)
+      ? payload
+      : payload?.data || [];
+
+    const select = document.getElementById('appList');
+    select.innerHTML = '';
+
+    installedApps.forEach(app => {
+      const option = document.createElement('option');
+      option.value = app.appId;
+      option.textContent = app.name || app.appId;
+      select.appendChild(option);
+    });
+
+    logApp('Найдено приложений: ' + installedApps.length);
+  } catch (error) {
+    logApp('Ошибка обработки ответа: ' + error.message);
+  }
+}
+
+function launchApp(id) {
+  if (!id) {
+    logApp('Не найден идентификатор приложения');
+    return;
+  }
+
+  if (transmit({
+    method: 'ms.channel.emit',
+    params: {
+      event: 'ed.apps.launch',
+      to: 'host',
+      data: {
+        appId: id,
+        action_type: 'DEEP_LINK'
+      }
+    }
+  })) {
+    logApp('Команда запуска отправлена');
+  }
+}
+
+function launchSelected() {
+  launchApp(document.getElementById('appList').value);
+}
+
+function launchVK() {
+  const app = installedApps.find(a =>
+    /vk\s*video|вк\s*видео/i.test(a.name || '')
+  );
+
+  if (app) {
+    launchApp(app.appId);
+  } else {
+    logApp('ВК Видео не найдено. Запроси список приложений.');
+  }
+}
+
+function sendText() {
+  const text = document.getElementById('searchText').value;
+
+  if (!text) return;
+
+  const encoded = btoa(
+    Array.from(new TextEncoder().encode(text))
+      .map(byte => String.fromCharCode(byte))
+      .join('')
+  );
+
+  if (transmit({
+    method: 'ms.remote.control',
+    params: {
+      Cmd: encoded,
+      DataOfCmd: 'base64',
+      TypeOfRemote: 'SendInputString'
+    }
+  })) {
+    logApp('Команда ввода текста отправлена');
+  }
+}
+</script>
+
 </body>
+  
 </html>
