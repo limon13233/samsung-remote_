@@ -338,6 +338,133 @@ function sendText() {
 }
 </script>
 
+<hr>
+<h2>Автоматический набор ВК Видео</h2>
+
+<input id="autoText" placeholder="Что найти?" value="Шкода">
+
+<p>Текущая буква под курсором:</p>
+<select id="startLetter"></select>
+
+<p>Задержка между нажатиями (мс):</p>
+<input id="keyDelay" type="number" value="250" min="100">
+
+<br>
+
+<button onclick="autoType()">Набрать текст</button>
+<button onclick="stopTyping()">Остановить</button>
+
+<p id="typingStatus">Готов к набору</p>
+
+<script>
+const vkRows = [
+  'йцукенгшщзх',
+  'фывапролджэ',
+  'ячсмитьбюъё',
+  '1234567890-'
+];
+
+const vkPositions = {};
+const startSelect = document.getElementById('startLetter');
+
+vkRows.forEach((row, r) => {
+  [...row].forEach((letter, c) => {
+    vkPositions[letter] = {r, c};
+
+    const option = document.createElement('option');
+    option.value = letter;
+    option.textContent = letter.toUpperCase();
+    startSelect.appendChild(option);
+  });
+});
+
+startSelect.value = 'у';
+
+let typing = false;
+
+function stopTyping() {
+  typing = false;
+}
+
+function typingStatus(text) {
+  document.getElementById('typingStatus')
+    .textContent = text;
+}
+
+async function autoType() {
+  if (typing) return;
+
+  if (!ready || !socket ||
+      socket.readyState !== WebSocket.OPEN) {
+    typingStatus('Подключись к телевизору');
+    return;
+  }
+
+  const text = document.getElementById('autoText')
+    .value.toLowerCase();
+
+  if (!text || [...text].some(c => !vkPositions[c])) {
+    typingStatus('Пока поддерживаются буквы и цифры без пробелов');
+    return;
+  }
+
+  const delay = Math.max(100,
+    Number(document.getElementById('keyDelay').value) || 250);
+
+  let {r, c} = vkPositions[startSelect.value];
+
+  typing = true;
+
+  async function press(key) {
+    if (!typing) throw new Error('Остановлено');
+
+    if (!ready || socket.readyState !== WebSocket.OPEN) {
+      throw new Error('Соединение потеряно');
+    }
+
+    send(key);
+    await new Promise(resolve => setTimeout(resolve, delay));
+  }
+
+  try {
+    for (const letter of text) {
+      const target = vkPositions[letter];
+
+      typingStatus('Набираю: ' + letter);
+
+      while (r < target.r) {
+        await press('KEY_DOWN');
+        r++;
+      }
+
+      while (r > target.r) {
+        await press('KEY_UP');
+        r--;
+      }
+
+      while (c < target.c) {
+        await press('KEY_RIGHT');
+        c++;
+      }
+
+      while (c > target.c) {
+        await press('KEY_LEFT');
+        c--;
+      }
+
+      await press('KEY_ENTER');
+      startSelect.value = letter;
+    }
+
+    typingStatus('Команды набора отправлены');
+  } catch (error) {
+    typingStatus(error.message + '. Проверь положение курсора.');
+  } finally {
+    typing = false;
+  }
+}
+</script>
+
 </body>
   
 </html>
