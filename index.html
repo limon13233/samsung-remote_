@@ -1,0 +1,167 @@
+
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Samsung Remote</title>
+<style>
+body {
+  background: #111;
+  color: white;
+  font-family: Arial, sans-serif;
+  text-align: center;
+  padding: 20px;
+}
+button, input, select {
+  padding: 15px;
+  margin: 5px;
+  border: 0;
+  border-radius: 12px;
+  font-size: 16px;
+}
+button {
+  background: #333;
+  color: white;
+}
+button:active { background: #1769ff; }
+.grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  max-width: 360px;
+  margin: auto;
+}
+.connect { background: #1769ff; }
+.power { background: #b22; }
+</style>
+</head>
+<body>
+
+<h2>Samsung Smart Remote</h2>
+<p>UE50DU7100UXRU</p>
+
+<input id="ip" value="192.168.1.104">
+
+<select id="protocol">
+  <option value="wss">WSS — 8002</option>
+  <option value="ws">WS — 8001</option>
+</select>
+
+<br>
+<button class="connect" onclick="connect()">
+Подключиться
+</button>
+
+<p id="status">Нет подключения</p>
+
+<div class="grid">
+<button onclick="send('KEY_VOLUP')">VOL +</button>
+<button onclick="send('KEY_UP')">↑</button>
+<button onclick="send('KEY_CHUP')">CH +</button>
+
+<button onclick="send('KEY_LEFT')">←</button>
+<button onclick="send('KEY_ENTER')">OK</button>
+<button onclick="send('KEY_RIGHT')">→</button>
+
+<button onclick="send('KEY_VOLDOWN')">VOL −</button>
+<button onclick="send('KEY_DOWN')">↓</button>
+<button onclick="send('KEY_CHDOWN')">CH −</button>
+
+<button onclick="send('KEY_RETURN')">Назад</button>
+<button onclick="send('KEY_HOME')">Домой</button>
+<button onclick="send('KEY_MUTE')">Звук</button>
+</div>
+
+<button class="power" onclick="send('KEY_POWER')">
+Питание
+</button>
+
+<script>
+let socket;
+let ready = false;
+const status = document.getElementById('status');
+
+function connect() {
+  if (socket) socket.close();
+  ready = false;
+
+  const ip = document.getElementById('ip').value.trim();
+  const protocol = document.getElementById('protocol').value;
+  const port = protocol === 'wss' ? 8002 : 8001;
+  const name = btoa('AI Remote');
+  const token = localStorage.getItem('samsungToken:' + ip);
+
+  let url = `${protocol}://${ip}:${port}/api/v2/channels/samsung.remote.control?name=${encodeURIComponent(name)}`;
+
+  if (token) url += '&token=' + encodeURIComponent(token);
+
+  status.textContent = 'Подключение...';
+
+  try {
+    const ws = new WebSocket(url);
+    socket = ws;
+
+    ws.onopen = () => {
+      status.textContent = 'Ожидание разрешения телевизора';
+    };
+
+    ws.onmessage = (event) => {
+      try {
+        const data = JSON.parse(event.data);
+
+        if (data.event === 'ms.channel.connect') {
+          ready = true;
+          status.textContent = 'Телевизор подключён';
+
+          if (data.data && data.data.token) {
+            localStorage.setItem(
+              'samsungToken:' + ip,
+              data.data.token
+            );
+          }
+        }
+
+        if (data.event === 'ms.channel.unauthorized') {
+          ready = false;
+          status.textContent = 'Телевизор отклонил подключение';
+        }
+      } catch (e) {
+        console.log(event.data);
+      }
+    };
+
+    ws.onerror = () => {
+      status.textContent = 'Ошибка WebSocket: сеть или сертификат';
+    };
+
+    ws.onclose = () => {
+      if (socket !== ws) return;
+      ready = false;
+      status.textContent += ' — соединение закрыто';
+    };
+
+  } catch (e) {
+    status.textContent = e.message;
+  }
+}
+
+function send(key) {
+  if (!ready || !socket ||
+      socket.readyState !== WebSocket.OPEN) {
+    alert('Сначала подключись к телевизору');
+    return;
+  }
+
+  socket.send(JSON.stringify({
+    method: 'ms.remote.control',
+    params: {
+      Cmd: 'Click',
+      DataOfCmd: key,
+      Option: 'false',
+      TypeOfRemote: 'SendRemoteKey'
+    }
+  }));
+}
+</script>
+</body>
+</html>
